@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CANWAVE - AEE2010 car emulator for NAC Wave 2 / Wave 4</title>
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap hero-in">
+    <div class="brand">
+      <div class="brand-title">CANWAVE <span>· AEE2010 EMULATOR</span></div>
+      <div class="brand-sub">PSA AEE2010 · LS.INFO-DIV · 125 kbit/s · MCP2515: full PSA-RE frame and signal database, FMUX piano, steering wheel remotes, bus monitor</div>
+    </div>
+    <div class="hero-actions">
+      <div id="langSwitch" class="lang-switch" role="group" aria-label="Language">
+        <button type="button" data-lang="en" class="active" title="English">EN</button>
+        <button type="button" data-lang="ru" title="Русский">RU</button>
+      </div>
+      <span id="connPill" class="pill">No connection</span>
+      <button id="btnConnect" class="btn btn-primary">Connect Arduino</button>
+      <button id="btnDemo" class="btn btn-ghost">Demo mode</button>
+      <button id="btnDisconnect" class="btn btn-ghost hidden">Disconnect</button>
+    </div>
+  </div>
+  <nav class="tabs wrap" id="tabs">
+    <button data-tab="car" class="active">Car</button>
+    <button data-tab="frames">Frames &amp; signals</button>
+    <button data-tab="piano">Piano · FMUX 0x122</button>
+    <button data-tab="wheel">Wheel &amp; radio remote</button>
+    <button data-tab="monitor">Bus monitor</button>
+    <button data-tab="profile">Profile &amp; board</button>
+    <button data-tab="help">Help</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ===================== Car ===================== -->
+  <section id="view-car" class="view active">
+    <h2 class="page-title">Car</h2>
+    <p class="page-sub" data-i18n-html="car_sub">Curated controls bound to the real AEE2010 LS.INFO-DIV signals. Every change goes straight to the firmware (slot or one-shot frame <code>T:</code>). Full access to all frames and signals is on the Frames &amp; signals tab</p>
+    <div class="livebar" id="liveBar"></div>
+    <div class="row" style="margin-bottom:14px">
+      <button class="btn btn-sm btn-primary" id="dashPush">Send profile to board</button>
+      <button class="btn btn-sm" id="dashEnableCar">Enable all periodic car → NAC frames</button>
+      <button class="btn btn-sm btn-danger" id="dashDisableAll">Disable all</button>
+      <span class="small muted">The same actions are available on the Profile &amp; board tab</span>
+    </div>
+    <div class="grid grid-2" id="dashCards"></div>
+  </section>
+
+  <!-- ===================== Frames and signals ===================== -->
+  <section id="view-frames" class="view">
+    <h2 class="page-title">Frames &amp; signals</h2>
+    <p class="page-sub" data-i18n-html="frames_sub">All AEE2010 LS.INFO-DIV frames from the PSA-RE database: bits, scales, enums, comments. On the left is the list with filters, on the right is the editor of the selected frame. Badges: <span class="badge car">car → NAC</span> the frame is sent by the car and received by the head unit, <span class="badge nac">NAC → car</span> sent by the head unit itself (OVIP), <span class="badge vuc">VUC</span> the frame is consumed by VUC (0x0A2, 0x122, 0x21F), <span class="badge w2">W2</span>/<span class="badge w4">W4</span> - the frame is present in the <code>g_CanFrameInfo_Table</code> table of the Wave 2 / Wave 4 firmware</p>
+    <div class="frames-layout">
+      <div class="frame-list-panel">
+        <div class="filter-box">
+          <input type="search" id="frameSearch" placeholder="Search: 0F6, COOLANT, climate, 122..." autocomplete="off">
+          <div class="chips" id="chips">
+            <button class="chip active" data-f="all">All</button>
+            <button class="chip" data-f="car">car → NAC</button>
+            <button class="chip" data-f="nac">NAC → car</button>
+            <button class="chip" data-f="enabled">enabled</button>
+            <button class="chip" data-f="w2">W2</button>
+            <button class="chip" data-f="w4">W4</button>
+            <button class="chip" data-f="trig">event-driven</button>
+            <button class="chip" data-f="nosig">no signals</button>
+          </div>
+        </div>
+        <div class="list-count" id="listCount"></div>
+        <div class="frame-list" id="frameList"></div>
+      </div>
+      <div class="frame-detail" id="detail"></div>
+    </div>
+  </section>
+
+  <!-- ===================== Piano ===================== -->
+  <section id="view-piano" class="view">
+    <h2 class="page-title">Piano · FMUX 0x122</h2>
+    <p class="page-sub" data-i18n-html="piano_sub">The central console (FMUX) sends 8 bytes: keys 1-45, the service key BP and step counters of two knobs. A press = bit 1 in frame 0x122, the frame is sent immediately (<code>T:122:…</code>), and with the slot enabled it repeats every 200 ms while the key is held. Double-click a key to set a label (stored in the browser)</p>
+    <div class="piano-wrap">
+      <div class="piano-board">
+        <h3 class="card-title">Keys 1-45 <span class="fid">0x122 · bytes 1…6</span></h3>
+        <div class="piano-keys" id="pianoKeys"></div>
+        <div class="piano-note">Key 1 = byte 1 bit 7 … key 44 = byte 6 bit 4, key 45 = byte 6 bit 3, BP = byte 6 bit 2. Knob synchronization = byte 6 bits 1-0 (1 = synchronization not requested). The mapping of key numbers to NAC menu items (INFO_FMUX_*) was not found in the firmware, so label the keys yourself: double-click a key, then type a label on the right</div>
+      </div>
+      <div class="piano-side">
+        <div class="card plain">
+          <h3 class="card-title">Frame 0x122</h3>
+          <div class="hexbox" id="pianoHex"></div>
+          <div style="margin-top:8px" id="pianoPressed" class="small muted"></div>
+          <div class="row" style="margin-top:10px">
+            <label class="inline small"><input type="checkbox" id="pianoPeriodic"> slot 200 ms (repeat while held)</label>
+            <span id="pianoSlot" class="badge"></span>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <span class="small muted">Key label:</span>
+            <span id="pianoLabelFor" class="mono small">-</span>
+          </div>
+          <div class="row" style="margin-top:4px">
+            <input type="text" id="keyLabelInput" list="fmuxNames" placeholder="double-click a key..." style="flex:1;min-width:120px">
+            <button class="btn btn-sm" id="keyLabelClear">Reset</button>
+          </div>
+          <datalist id="fmuxNames">
+            <option value="INFO_FMUX_NAV"></option>
+            <option value="INFO_FMUX_CLIMATE"></option>
+            <option value="INFO_FMUX_DRIVE"></option>
+            <option value="INFO_FMUX_MEDIA"></option>
+            <option value="INFO_FMUX_WEB"></option>
+            <option value="INFO_FMUX_CONFIG"></option>
+            <option value="INFO_FMUX_PHONE"></option>
+            <option value="INFO_FMUX_SOURCE"></option>
+            <option value="INFO_FMUX_MICRO"></option>
+            <option value="INFO_FMUX_Mode"></option>
+            <option value="INFO_FMUX_Source"></option>
+            <option value="INFO_FMUX_EJECT"></option>
+            <option value="INFO_FMUX_MULTIDRIVE"></option>
+            <option value="INFO_FMUX_CLIMATE_OPTIONS"></option>
+            <option value="INFO_FMUX_DARK"></option>
+            <option value="INFO_FMUX_MENU"></option>
+            <option value="INFO_HDC_Seek_Plus"></option>
+            <option value="INFO_HDC_Seek_Minus"></option>
+            <option value="INFO_HDC_Vol_Plus"></option>
+            <option value="INFO_HDC_Vol_Minus"></option>
+            <option value="INFO_HDC_OK_AUDIO"></option>
+            <option value="INFO_HDC_OK_MENU"></option>
+            <option value="INFO_HDC_Reco_voc"></option>
+            <option value="INFO_HDC_Comodo_Gauche"></option>
+            <option value="INFO_HDC_Comodo_Droit"></option>
+            <option value="INFO_HDC_Tel"></option>
+            <option value="INFO_HDC_List"></option>
+            <option value="INFO_HDC_Escape"></option>
+            <option value="INFO_HDC_Mode"></option>
+            <option value="INFO_PUSH_STANDBYMODE"></option>
+          </datalist>
+          <div class="row" style="margin-top:10px">
+            <button class="btn btn-sm btn-block" id="pianoSend">Send 0x122 now</button>
+          </div>
+        </div>
+        <div class="card plain">
+          <h3 class="card-title">Knobs and BP</h3>
+          <div class="knob-box">
+            <div class="knob">
+              <div class="kt">Knob 1 · byte 7</div>
+              <div class="kv" id="knob1Val">0</div>
+              <div class="kbtns"><button class="btn btn-sm" data-knob="1" data-dir="-1">-</button><button class="btn btn-sm" data-knob="1" data-dir="1">+</button></div>
+            </div>
+            <div class="knob">
+              <div class="kt">Knob 2 · byte 8</div>
+              <div class="kv" id="knob2Val">0</div>
+              <div class="kbtns"><button class="btn btn-sm" data-knob="2" data-dir="-1">-</button><button class="btn btn-sm" data-knob="2" data-dir="1">+</button></div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <span class="small muted">knob step</span>
+            <select id="knobStepSel"><option value="1">1</option><option value="5">5</option><option value="10">10</option></select>
+            <button class="btn btn-sm" id="knobSyncReset">Reset counters and sync</button>
+          </div>
+          <div style="margin-top:12px">
+            <button class="pkey bp" id="bpKey" style="width:100%;min-height:46px;flex-direction:row;justify-content:center;gap:8px"><span class="kn">BP</span><span class="kb">6.2</span><span class="kl">service key</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== Wheel ===================== -->
+  <section id="view-wheel" class="view">
+    <h2 class="page-title">Wheel &amp; radio remote</h2>
+    <p class="page-sub" data-i18n-html="wheel_sub"><code>0x0A2</code> - steering wheel joystick and button commands (ICSV/BSI → NAC, VUC converts them into <code>vuc_key</code>). <code>0x21F</code> - radio remote commands (BSI → OVIP, 3 bytes, also through VUC). Buttons are pulses, counters are free-running values (step ±1, Shift = ±5)</p>
+    <div id="wheelRoot"></div>
+  </section>
+
+  <!-- ===================== Monitor ===================== -->
+  <section id="view-monitor" class="view">
+    <h2 class="page-title">Bus monitor</h2>
+    <p class="page-sub" data-i18n-html="monitor_sub">Reception (<code>R:</code>) and transmission, manual injection of an arbitrary frame. Firmware slots are transmitted without notification, so only one-shot <code>T:</code> commands, buttons and host timer frames appear in the TX log</p>
+    <div class="mon-toolbar">
+      <button class="btn btn-sm" id="monClear">Clear</button>
+      <label><input type="checkbox" id="monRx" checked> Reception (RX)</label>
+      <label><input type="checkbox" id="monTx" checked> Transmission (TX)</label>
+      <label><input type="checkbox" id="monSys" checked> System</label>
+      <label><input type="checkbox" id="monPause"> Pause</label>
+      <span class="spacer"></span>
+      <button class="btn btn-sm" id="monBottom">▼ Bottom</button>
+    </div>
+    <div class="mon-stats" id="monStats"></div>
+    <div class="mon-log" id="monLog"></div>
+    <div class="card plain" style="margin-top:16px">
+      <h3 class="card-title">Manual inject</h3>
+      <div class="inject-row">
+        <span class="small muted">ID (hex)</span><input type="text" class="idin" id="injId" value="122" maxlength="3" spellcheck="false">
+        <span class="small muted">data (hex)</span><input type="text" class="hex" id="injData" placeholder="00000000000003FF" maxlength="32" spellcheck="false">
+        <button class="btn btn-sm btn-primary" id="injSend">Send T:</button>
+        <span class="small muted">- sent to the bus once, without the signal database</span>
+      </div>
+    </div>
+    <div class="card plain" style="margin-top:16px">
+      <h3 class="card-title">Received from NAC / car - latest values</h3>
+      <div id="rxSummary" class="small"></div>
+    </div>
+  </section>
+
+  <!-- ===================== Profile ===================== -->
+  <section id="view-profile" class="view">
+    <h2 class="page-title">Profile &amp; board</h2>
+    <p class="page-sub" data-i18n-html="profile_sub">A profile is JSON: for every changed frame it stores the enabled flag, period and bytes. The profile is saved automatically in the browser localStorage, here you can download it, load it or move it to another board</p>
+    <div class="grid grid-2">
+      <div class="card">
+        <h3 class="card-title">Profile JSON</h3>
+        <div class="row" style="margin-bottom:8px">
+          <button class="btn btn-sm" id="profRefresh">Refresh from state</button>
+          <button class="btn btn-sm btn-primary" id="profApply">Apply from text</button>
+          <button class="btn btn-sm" id="profDownload">Download .json</button>
+          <label class="btn btn-sm" style="cursor:pointer">Load file...<input type="file" id="profFile" accept=".json,application/json" class="hidden"></label>
+        </div>
+        <textarea id="profText" class="json" spellcheck="false"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button class="btn btn-sm btn-danger" id="profDisableAll">Disable all</button>
+          <button class="btn btn-sm" id="profDefault">Default profile (car → NAC)</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3 class="card-title">Board and EEPROM</h3>
+        <div class="row" style="margin-bottom:10px">
+          <button class="btn btn-sm btn-primary" id="devPush">Send profile to board</button>
+          <button class="btn btn-sm" id="devSave">Save to EEPROM</button>
+          <button class="btn btn-sm" id="devLoad">Load from EEPROM</button>
+          <button class="btn btn-sm btn-danger" id="devClear">Erase slots</button>
+        </div>
+        <pre class="small mono" id="devInfo" style="background:var(--surface);border:1px solid var(--line);padding:10px;overflow:auto;margin:0;white-space:pre-wrap"></pre>
+        <h3 class="card-title" style="margin-top:16px">Settings</h3>
+        <div class="ctl">
+          <div class="ctl-label"><span class="lbl">Button pulse duration</span><span class="sig-n">piano, wheel, radio remote</span></div>
+          <div class="ctl-input"><input type="number" id="setPulse" min="30" max="3000" step="10"><span class="unit">ms</span></div>
+        </div>
+        <div class="ctl">
+          <div class="ctl-label"><span class="lbl">Frame receive filter</span><span class="sig-n">RXF: what the board prints as R:ID:hex</span></div>
+          <div class="ctl-input"><select id="setRxf">
+            <option value="0">0 - receive nothing</option>
+            <option value="1">1 - NAC frames only (42 IDs)</option>
+            <option value="2" selected>2 - everything (default)</option>
+            <option value="3">3 - custom ID list</option>
+          </select></div>
+        </div>
+        <div class="ctl">
+          <div class="ctl-label"><span class="lbl">Custom ID list for filter 3</span><span class="sig-n">up to 24 IDs separated by commas, HEX</span></div>
+          <div class="ctl-input"><input type="text" id="setRxl" placeholder="A2, 122, 21F, F6" spellcheck="false"><button class="btn btn-sm" id="setRxlSend">Send RXL</button></div>
+        </div>
+        <div class="ctl">
+          <div class="ctl-label"><span class="lbl">MCP2515 crystal</span><span class="sig-n">XTAL: 8 or 16 MHz (reinitializes CAN)</span></div>
+          <div class="ctl-input"><select id="setXtal"><option value="8" selected>8 MHz</option><option value="16">16 MHz</option></select></div>
+        </div>
+        <h3 class="card-title" style="margin-top:16px">Summary</h3>
+        <table class="prof-table" id="profSummary"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== Help ===================== -->
+  <section id="view-help" class="view help">
+    <h2 class="page-title">Help</h2>
+    <div class="card">
+      <h4>What is this</h4>
+      <p data-i18n-html="help_what1"><b>CANWAVE</b> is a new version of the configurator + firmware bundle for a NAC Wave 2 / Wave 4 bench on the AEE2010 <b>LS.INFO-DIV</b> bus (125 kbit/s, MCP2515). This is the single current version, the earlier v1/v2 configurators are deprecated</p>
+      <p data-i18n-html="help_what2">Unlike v1/v2, there are no hard-coded frame layouts: the built-in database contains <b>all AEE2010 LS.INFO-DIV frames and signals</b> from the open <a href="https://github.com/prototux/PSA-RE" target="_blank" rel="noopener">prototux/PSA-RE</a> database (378 entries, ~2900 signals: bits, scales, enums, RU/EN comments). Frames known to the NAC firmware are marked with W2/W4 badges (the <code>g_CanFrameInfo_Table</code> table from <code>libCanPlugIn.so</code>)</p>
+      <h4>Architecture</h4>
+      <ul>
+        <li data-i18n-html="help_arch1"><b>Firmware</b> (<code>PSA_CAN2010_Autonomous_Emu_v3.ino</code>) - a fast real-time engine: up to 56 periodic slots, one-shot sending, filtered reception, automatic checksum for 0x0E6, slot storage in EEPROM. It contains no signal logic</li>
+        <li data-i18n-html="help_arch2"><b>This HTML</b> - the smart host: builds frame bytes from signals, assigns slots (the most frequent frames first), sends the remaining periodic frames (usually 500-1000 ms) by its own timer via the <code>T:</code> command, draws the controls, piano and monitor</li>
+      </ul>
+      <h4>Connection</h4>
+      <ul>
+        <li data-i18n-html="help_conn1">Arduino UNO/Nano (ATmega328P), MCP2515 over SPI: CS = D10 (SCK D13, MISO D12, MOSI D11). 5 V power, the CAN line goes to the car/bench bus (CAN-H, CAN-L, 120 Ohm terminators at both ends)</li>
+        <li data-i18n-html="help_conn2">Open the HTML in <b>Chrome or Edge</b> (Web Serial API), click Connect Arduino and choose the port. The board answers <code>OK:PONG:3.0</code>, the HTML uploads the enabled frames into slots by itself</li>
+        <li data-i18n-html="help_conn3">The Demo mode button lets you explore the interface without a board (commands go nowhere)</li>
+      </ul>
+      <h4>Protocol (115200 8N1, ASCII lines, \n delimiter)</h4>
+      <table>
+        <tr><th>Command</th><th>Response</th><th>Purpose</th></tr>
+        <tr><td><code>PING</code></td><td><code>OK:PONG:3.0</code></td><td>link check</td></tr>
+        <tr><td><code>INFO</code></td><td><code>OK:INFO:v=3.0;slots=56;used=…;xtal=…;rxf=…;can=…;rx=…;tx=…;err=…</code></td><td>board state</td></tr>
+        <tr><td><code>T:&lt;id&gt;:&lt;hex&gt;</code></td><td>- or <code>ERR:T:…</code></td><td>one-shot frame send (alias <code>RAW:</code>)</td></tr>
+        <tr><td><code>S:&lt;id&gt;:&lt;period&gt;:&lt;phase&gt;:&lt;dlc&gt;:&lt;hex&gt;[:&lt;flags&gt;]</code></td><td><code>OK:S:&lt;idx&gt;:&lt;id&gt;</code> / <code>ERR:S:FULL</code></td><td>add/update slot, flag 1 = auto counter + checksum 0x0E6</td></tr>
+        <tr><td><code>D:&lt;id&gt;</code></td><td><code>OK:D:&lt;id&gt;</code></td><td>delete slot</td></tr>
+        <tr><td><code>X</code></td><td><code>OK:X</code></td><td>clear all slots</td></tr>
+        <tr><td><code>L</code></td><td><code>S:&lt;idx&gt;:&lt;id&gt;:&lt;per&gt;:&lt;dlc&gt;:&lt;hex&gt;:&lt;flags&gt;</code>… <code>OK:L:&lt;n&gt;</code></td><td>slot list</td></tr>
+        <tr><td><code>RXF:&lt;0|1|2|3&gt;</code></td><td><code>OK:RXF:&lt;n&gt;</code></td><td>receive filter: 0 nothing, 1 NAC frames only, 2 everything, 3 custom list</td></tr>
+        <tr><td><code>RXL:&lt;id&gt;,&lt;id&gt;,…</code></td><td><code>OK:RXL:&lt;n&gt;</code></td><td>custom ID list (up to 24)</td></tr>
+        <tr><td><code>XTAL:&lt;8|16&gt;</code></td><td><code>OK:XTAL:&lt;n&gt;</code></td><td>MCP2515 crystal, MHz (8 by default)</td></tr>
+        <tr><td><code>SAVE</code> / <code>LOAD</code> / <code>RESET</code></td><td><code>OK:SAVE</code> / <code>OK:LOAD</code> / <code>ERR:LOAD</code> / <code>OK:RESET</code></td><td>EEPROM: save / load / reset RAM</td></tr>
+      </table>
+      <p data-i18n-html="help_proto_note">Incoming frames: <code>R:&lt;idHex&gt;:&lt;dataHex&gt;</code>. After power-up the board sends the slots stored in EEPROM by itself, without a host. On connection the browser clears the slots (<code>X</code>) and uploads its own profile - if the profile was stored only in the board EEPROM, click Load from EEPROM before it gets overwritten (or connect and load it right away)</p>
+      <h4>What is important to know</h4>
+      <ul>
+        <li data-i18n-html="help_note1"><b>0x122 (FMUX, piano)</b> - 8 bytes on change: bytes 1-6 are keys (45 + BP), byte 6 bits 1-0 - knob synchronization (1 = do not request), bytes 7-8 - knob step counters. Consumed by VUC, so it is not in the <code>libCanPlugIn.so</code> table (no W2/W4 badge). The mapping of key numbers to <code>INFO_FMUX_*</code> items in rootfs was not found, so label the keys manually</li>
+        <li data-i18n-html="help_note2"><b>0x0A2 (steering wheel)</b> - 6 bytes: byte 1 - navigation counter (sint8), byte 2 - voice/left_push/mode/menu/escape/validation/underflow/overflow, byte 3 - phone, byte 4 - CMB counter, byte 5 - CMB and volume buttons/flags, byte 6 - volume counter</li>
+        <li data-i18n-html="help_note3"><b>0x21F (radio remote)</b> - 3 bytes BSI → OVIP: SEEK/VOL/SRC/LIST and others (byte 1), SCROLL counter (byte 2), RADIO_COMMAND_VALIDATION and buttons (byte 3)</li>
+        <li data-i18n-html="help_note4"><b>0x0E6 (BRAKE_UNIT_STATUS)</b> - the firmware has the auto checksum flag enabled for it: every period the counter 0..15 goes to the high nibble of byte 8 and the checksum to the low nibble (PSAVanCanBridge algorithm). The old <code>BTN:</code>/<code>WHL:</code> commands from v2 are not supported - their encodings were wrong</li>
+        <li data-i18n-html="help_note5"><b>Trigger frames</b> (periodicity = trigger) are disabled by default: enable them manually (the Transmit checkbox), then the frame is sent on every signal change, or click Send now</li>
+        <li data-i18n-html="help_note6">Some frames are not described by PSA-RE (0x0A0, 0x0DB, 0x329) - they are present in the NAC table and shown without signals (hex can be edited manually)</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<div id="toasts"></div>
+<script>
+window.__errs = [];
+window.addEventListener('error', function (e) {
+  window.__errs.push(String(e.message) + ' @' + e.lineno + ':' + e.colno);
+  var d = document.getElementById('jsErrors');
+  if (d) { d.classList.remove('hidden'); d.textContent = window.__errs.join('\n'); }
+});
+</script>
+<pre id="jsErrors" class="hidden" style="background:#FDE7E9;color:#8A1C1C;padding:10px 24px;margin:0;white-space:pre-wrap;font-family:monospace"></pre>
+<script id="db-data" type="application/json">/*__DB__*/</script>
+<script>
+/*__I18N__*/
+</script>
+<script>
+/*__CORE__*/
+</script>
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>
